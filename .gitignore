@@ -1,0 +1,16 @@
+# dependencies and build output
+frontend/node_modules/
+frontend/package.json.md5
+build/bin/
+
+# local data and secrets
+prices.sqlite3
+prices.sqlite3-*
+*.sqlite3
+*.sqlite3-*
+.uteke/
+.agents/
+skills-lock.json
+screen.png
+__pycache__/
+*.pyc

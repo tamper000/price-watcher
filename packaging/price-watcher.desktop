@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Price Watcher
+Comment=История обычных цен Ozon и Wildberries
+Exec=sh -c 'exec "$HOME/price-watcher/build/bin/price-watcher"'
+Icon=price-watcher
+Terminal=false
+Categories=Utility;
+StartupNotify=true
