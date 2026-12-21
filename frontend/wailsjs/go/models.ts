@@ -21,6 +21,7 @@ export namespace app {
 	export class Settings {
 	    intervalMinutes: number;
 	    collectOnStart: boolean;
+	    requestDelaySeconds: number;
 	    dbPath: string;
 	    dataDir: string;
 	
@@ -32,6 +33,7 @@ export namespace app {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.intervalMinutes = source["intervalMinutes"];
 	        this.collectOnStart = source["collectOnStart"];
+	        this.requestDelaySeconds = source["requestDelaySeconds"];
 	        this.dbPath = source["dbPath"];
 	        this.dataDir = source["dataDir"];
 	    }
@@ -48,6 +50,7 @@ export namespace storage {
 	    time: number;
 	    price?: number;
 	    status: string;
+	    detail?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Activity(source);
@@ -61,6 +64,7 @@ export namespace storage {
 	        this.time = source["time"];
 	        this.price = source["price"];
 	        this.status = source["status"];
+	        this.detail = source["detail"];
 	    }
 	}
 	export class Price {
@@ -88,6 +92,7 @@ export namespace storage {
 	    previous?: Price;
 	    lastChecked?: number;
 	    lastStatus: string;
+	    lastDetail?: string;
 	    removed: boolean;
 	
 	    static createFrom(source: any = {}) {
@@ -106,6 +111,7 @@ export namespace storage {
 	        this.previous = this.convertValues(source["previous"], Price);
 	        this.lastChecked = source["lastChecked"];
 	        this.lastStatus = source["lastStatus"];
+	        this.lastDetail = source["lastDetail"];
 	        this.removed = source["removed"];
 	    }
 	
@@ -131,6 +137,7 @@ export namespace storage {
 	    time: number;
 	    price?: number;
 	    status: string;
+	    detail?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Sample(source);
@@ -141,6 +148,7 @@ export namespace storage {
 	        this.time = source["time"];
 	        this.price = source["price"];
 	        this.status = source["status"];
+	        this.detail = source["detail"];
 	    }
 	}
 

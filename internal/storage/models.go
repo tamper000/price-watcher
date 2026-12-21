@@ -16,6 +16,7 @@ type Product struct {
 	Previous    *Price   `json:"previous"`
 	LastChecked *float64 `json:"lastChecked"`
 	LastStatus  string   `json:"lastStatus"`
+	LastDetail  string   `json:"lastDetail,omitempty"`
 	Removed     bool     `json:"removed"`
 }
 
@@ -23,6 +24,7 @@ type Sample struct {
 	Time   float64 `json:"time"`
 	Price  *int64  `json:"price"`
 	Status string  `json:"status"`
+	Detail string  `json:"detail,omitempty"`
 }
 
 type Activity struct {
@@ -32,4 +34,5 @@ type Activity struct {
 	Time        float64 `json:"time"`
 	Price       *int64  `json:"price"`
 	Status      string  `json:"status"`
+	Detail      string  `json:"detail,omitempty"`
 }

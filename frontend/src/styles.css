@@ -338,8 +338,8 @@ a {
   min-width: 0;
   display: flex;
   align-items: flex-start;
-  gap: 14px;
-  padding: 14px 16px;
+  gap: 16px;
+  padding: 16px;
   border: 0;
   background: transparent;
   text-align: left;
@@ -352,7 +352,7 @@ a {
 
 .thumb {
   display: block;
-  object-fit: cover;
+  object-fit: contain;
   background: var(--surface-alt);
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -360,8 +360,8 @@ a {
 }
 
 .thumb-md {
-  width: 58px;
-  height: 58px;
+  width: 80px;
+  height: 80px;
 }
 
 .thumb-lg {
@@ -389,7 +389,7 @@ a {
   font-weight: 600;
   overflow-wrap: anywhere;
   display: -webkit-box;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
@@ -417,9 +417,9 @@ a {
 
 .product-metrics {
   display: grid;
-  grid-template-columns: repeat(4, minmax(96px, auto));
-  gap: 16px;
-  padding: 0 14px;
+  grid-template-columns: repeat(4, minmax(88px, auto));
+  gap: 12px;
+  padding: 0 12px;
   align-items: center;
 }
 
@@ -757,6 +757,21 @@ input[type='number']:focus {
   overflow-wrap: anywhere;
 }
 
+.journal-result {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.diagnostic-detail {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 450;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
 .activity-row {
   display: grid;
   grid-template-columns: minmax(140px, 0.9fr) minmax(0, 1.5fr) minmax(150px, 1fr);
@@ -877,7 +892,7 @@ input[type='number']:focus {
   margin-top: 16px;
 }
 
-@media (max-width: 860px) {
+@media (max-width: 1000px) {
   .product-row {
     flex-wrap: wrap;
   }
@@ -885,10 +900,13 @@ input[type='number']:focus {
     flex-wrap: wrap;
     flex-basis: 100%;
   }
+  .product-main {
+    padding-right: 30px;
+  }
   .product-metrics {
     width: 100%;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    padding: 0 16px 14px 88px;
+    padding: 0 16px 14px 112px;
   }
   .row-menu {
     position: absolute;

@@ -25,14 +25,17 @@ type Event struct {
 	Error     string `json:"error,omitempty"`
 }
 
+const DefaultRequestDelay = 5 * time.Second
+
 type Collector struct {
-	store      *storage.Store
-	fetcher    Fetcher
-	mu         sync.Mutex
-	wg         sync.WaitGroup
-	collecting atomic.Bool
-	OnEvent    func(Event)
-	OnImage    func(string)
+	store        *storage.Store
+	fetcher      Fetcher
+	mu           sync.Mutex
+	wg           sync.WaitGroup
+	collecting   atomic.Bool
+	requestDelay atomic.Int64
+	OnEvent      func(Event)
+	OnImage      func(string)
 }
 
 func (c *Collector) Wait(timeout time.Duration) {
@@ -48,7 +51,34 @@ func (c *Collector) Wait(timeout time.Duration) {
 }
 
 func New(store *storage.Store, fetcher Fetcher) *Collector {
-	return &Collector{store: store, fetcher: fetcher}
+	collector := &Collector{store: store, fetcher: fetcher}
+	collector.requestDelay.Store(int64(DefaultRequestDelay))
+	return collector
+}
+
+func (c *Collector) SetRequestDelay(delay time.Duration) {
+	if delay < 0 {
+		delay = 0
+	}
+	c.requestDelay.Store(int64(delay))
+}
+
+func (c *Collector) RequestDelay() time.Duration {
+	return time.Duration(c.requestDelay.Load())
+}
+
+func waitDelay(ctx context.Context, delay time.Duration) bool {
+	if delay <= 0 {
+		return ctx.Err() == nil
+	}
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return true
+	case <-ctx.Done():
+		return false
+	}
 }
 
 func Now() float64 {
@@ -82,8 +112,11 @@ func (c *Collector) CollectAll(ctx context.Context) error {
 	total := len(products)
 	c.emit(Event{Type: "started", Total: total})
 	done := 0
-	for _, product := range products {
+	for index, product := range products {
 		if ctx.Err() != nil {
+			break
+		}
+		if index > 0 && !waitDelay(ctx, c.RequestDelay()) {
 			break
 		}
 		done++
@@ -118,7 +151,8 @@ func (c *Collector) CollectProduct(ctx context.Context, id string) (storage.Prod
 
 func (c *Collector) collectOne(ctx context.Context, product storage.Product, done, total int) {
 	page, fetchErr := c.fetcher.Fetch(ctx, product.URL)
-	price, status := marketplace.Measure(product.ID, page.Status, page.FinalURL, page.HTML, fetchErr)
+	diagnostic := marketplace.Measure(product.ID, page.Status, page.FinalURL, page.HTML, fetchErr)
+	price, status, detail := diagnostic.Price, diagnostic.Status, diagnostic.Detail
 	name, imageURL := "", ""
 	if fetchErr == "" && page.Status == 200 {
 		actual, _, err := marketplace.ParseProduct(page.FinalURL)
@@ -127,13 +161,14 @@ func (c *Collector) collectOne(ctx context.Context, product storage.Product, don
 			imageURL = marketplace.ImageURL(product.ID, page.HTML)
 		}
 	}
-	if err := c.store.SaveSample(product.ID, name, imageURL, price, status, Now()); err != nil {
+	if err := c.store.SaveSample(product.ID, name, imageURL, price, status, detail, Now()); err != nil {
 		status = "Ошибка сохранения замера"
 		price = nil
+		detail = "Не удалось записать результат в базу данных."
 	} else if imageURL != "" && c.OnImage != nil {
 		c.OnImage(imageURL)
 	}
-	c.emit(Event{Type: "result", ProductID: product.ID, Status: status, Price: price, Done: done, Total: total})
+	c.emit(Event{Type: "result", ProductID: product.ID, Status: status, Price: price, Error: detail, Done: done, Total: total})
 }
 
 func (c *Collector) AddProduct(ctx context.Context, rawURL string) (storage.Product, error) {
@@ -161,7 +196,8 @@ func (c *Collector) AddProduct(ctx context.Context, rawURL string) (storage.Prod
 	if err := c.store.AddProduct(key, normalized, marketplace.Marketplace(key), Now()); err != nil {
 		return storage.Product{}, fmt.Errorf("Не удалось добавить товар: %w", err)
 	}
-	price, status := marketplace.Measure(key, page.Status, page.FinalURL, page.HTML, fetchErr)
+	diagnostic := marketplace.Measure(key, page.Status, page.FinalURL, page.HTML, fetchErr)
+	price, status, detail := diagnostic.Price, diagnostic.Status, diagnostic.Detail
 	name, imageURL := "", ""
 	if fetchErr == "" && page.Status == 200 {
 		if actual, _, err := marketplace.ParseProduct(page.FinalURL); err == nil && actual == key {
@@ -169,7 +205,7 @@ func (c *Collector) AddProduct(ctx context.Context, rawURL string) (storage.Prod
 			imageURL = marketplace.ImageURL(key, page.HTML)
 		}
 	}
-	if err := c.store.SaveSample(key, name, imageURL, price, status, Now()); err != nil {
+	if err := c.store.SaveSample(key, name, imageURL, price, status, detail, Now()); err != nil {
 		return storage.Product{}, fmt.Errorf("Не удалось сохранить результат замера: %w", err)
 	}
 	if imageURL != "" && c.OnImage != nil {

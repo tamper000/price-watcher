@@ -54,6 +54,7 @@ func New(store *storage.Store) *App {
 		lastStatus: "Сбор ещё не запускался",
 	}
 	application.collector = collector.New(store, &collector.MoliFetcher{Timeout: 40 * time.Second})
+	application.collector.SetRequestDelay(time.Duration(application.settings.RequestDelaySeconds) * time.Second)
 	application.collector.OnEvent = application.onCollectorEvent
 	if cache, err := imagecache.New(); err == nil {
 		application.images = cache
@@ -212,21 +213,27 @@ func (a *App) GetSettings() (Settings, error) {
 	stored := a.settings
 	a.mu.Unlock()
 	return Settings{
-		IntervalMinutes: stored.IntervalMinutes,
-		CollectOnStart:  stored.CollectOnStart,
-		DBPath:          a.store.Path(),
-		DataDir:         paths.DataDir,
+		IntervalMinutes:     stored.IntervalMinutes,
+		CollectOnStart:      stored.CollectOnStart,
+		RequestDelaySeconds: stored.RequestDelaySeconds,
+		DBPath:              a.store.Path(),
+		DataDir:             paths.DataDir,
 	}, nil
 }
 
 func (a *App) SaveSettings(settings Settings) error {
-	stored := storedSettings{IntervalMinutes: settings.IntervalMinutes, CollectOnStart: settings.CollectOnStart}
+	stored := storedSettings{
+		IntervalMinutes:     settings.IntervalMinutes,
+		CollectOnStart:      settings.CollectOnStart,
+		RequestDelaySeconds: settings.RequestDelaySeconds,
+	}
 	if err := validateSettings(stored); err != nil {
 		return err
 	}
 	if err := saveStoredSettings(stored); err != nil {
 		return fmt.Errorf("Не удалось сохранить настройки: %w", err)
 	}
+	a.collector.SetRequestDelay(time.Duration(stored.RequestDelaySeconds) * time.Second)
 	a.mu.Lock()
 	a.settings = stored
 	ctx := a.ctx

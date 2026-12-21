@@ -112,27 +112,79 @@ func TestWildberriesPricesAndName(t *testing.T) {
 	}
 }
 
-func TestMeasure(t *testing.T) {
+func TestMeasureSuccess(t *testing.T) {
 	ozonHTML := `<script type="application/ld+json">{"@type":"Product","name":"X","offers":{"price":"600","priceCurrency":"RUB"}}</script>`
 	final := "https://www.ozon.ru/product/x-123/"
+	diagnostic := Measure("ozon:123", 200, final, ozonHTML, "")
+	if diagnostic.Price == nil || *diagnostic.Price != 60000 || diagnostic.Status != "auto" || diagnostic.Kind != KindOK || diagnostic.Detail != "" {
+		t.Fatalf("success diagnostic = %+v", diagnostic)
+	}
+}
 
-	price, status := Measure("ozon:123", 200, final, ozonHTML, "")
-	if price == nil || *price != 60000 || status != "auto" {
-		t.Errorf("success: price=%v status=%q", price, status)
+func TestBotSignals(t *testing.T) {
+	page := `<html><body>captcha Checking your browser challenge-platform captcha secret-token</body></html>`
+	signals := BotSignals(page)
+	if len(signals) != 2 || signals[0] != "капча" || signals[1] != "проверка браузера" {
+		t.Fatalf("signals = %v", signals)
 	}
-	if _, status := Measure("ozon:123", 200, final, ozonHTML, "Тайм-аут Moli"); status != "Тайм-аут Moli" {
-		t.Errorf("fetch error status = %q", status)
+	if signals := BotSignals(`<script>var bot = true</script>`); len(signals) != 0 {
+		t.Fatalf("plain word bot should not be a signal: %v", signals)
 	}
-	if _, status := Measure("ozon:123", 403, final, ozonHTML, ""); status != "HTTP 403" {
-		t.Errorf("http status = %q", status)
+}
+
+func TestMeasureFailureClassification(t *testing.T) {
+	final := "https://www.ozon.ru/product/x-123/"
+	ozonHTML := `<script type="application/ld+json">{"@type":"Product","name":"X","offers":{"price":"600","priceCurrency":"RUB"}}</script>`
+	cases := []struct {
+		name       string
+		status     int
+		finalURL   string
+		html       string
+		fetchErr   string
+		wantStatus string
+		wantKind   string
+		wantDetail string
+		notDetail  string
+	}{
+		{"load error", 0, "", "<html>session-secret</html>", "dial tcp 1.2.3.4:443: i/o timeout", "Ошибка загрузки страницы", KindLoadError, "dial tcp", "session-secret"},
+		{"timeout", 0, "", "", FetchErrorTimeout, "Тайм-аут Moli", KindTimeout, "не дождался", ""},
+		{"unavailable", 0, "", "", FetchErrorUnavailable, "Moli недоступен", KindLoadError, "PATH", ""},
+		{"profile error", 0, "", "", FetchErrorProfile, "Ошибка профиля Moli", KindLoadError, "профиль", ""},
+		{"cancelled", 0, "", "", FetchErrorCancelled, "Сбор отменён", KindCancelled, "", ""},
+		{"http 403", 403, final, "blocked", "", "HTTP 403", KindHTTPError, "", ""},
+		{"http 500", 500, final, "<html></html>", "", "HTTP 500", KindHTTPError, "", ""},
+		{"http 403 bot", 403, final, `<div>captcha challenge-platform</div>`, "", "HTTP 403 — возможна проверка сайта", KindHTTPError, "Это лишь предположение", ""},
+		{"no http status", 0, final, ozonHTML, "", "Нет HTTP-ответа", KindHTTPError, "", ""},
+		{"other product", 200, "https://www.ozon.ru/product/other-456/", ozonHTML, "", "Открылась другая страница", KindRedirect, "ozon:456", ""},
+		{"redirect with secret query", 200, "https://www.ozon.ru/category/shoes/?secret=token", "<html></html>", "", "Открылась другая страница", KindRedirect, "www.ozon.ru/category/shoes/", "secret"},
+		{"price not found", 200, final, `<html><body><script>var bot = true</script>Новая вёрстка</body></html>`, "", "Обычная цена не распознана", KindPriceNotFound, "известной разметке", "защит"},
+		{"bot suspicion on 200", 200, final, `<html><body>captcha-secret-token</body></html>`, "", "Возможна проверка сайта", KindBotSuspected, "Это лишь предположение", "secret-token"},
 	}
-	if _, status := Measure("ozon:123", 200, "https://www.ozon.ru/product/other-456/", ozonHTML, ""); status != "Открылась другая страница" {
-		t.Errorf("wrong page status = %q", status)
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			diagnostic := Measure("ozon:123", test.status, test.finalURL, test.html, test.fetchErr)
+			if diagnostic.Price != nil {
+				t.Fatalf("unexpected price: %d", *diagnostic.Price)
+			}
+			if diagnostic.Status != test.wantStatus || diagnostic.Kind != test.wantKind {
+				t.Fatalf("got status=%q kind=%q; want %q %q", diagnostic.Status, diagnostic.Kind, test.wantStatus, test.wantKind)
+			}
+			if test.wantDetail != "" && !strings.Contains(diagnostic.Detail, test.wantDetail) {
+				t.Errorf("detail %q does not contain %q", diagnostic.Detail, test.wantDetail)
+			}
+			if test.notDetail != "" && strings.Contains(diagnostic.Detail, test.notDetail) {
+				t.Errorf("detail %q must not contain %q", diagnostic.Detail, test.notDetail)
+			}
+			if test.html != "" && len(test.html) > 20 && strings.Contains(diagnostic.Detail, test.html) {
+				t.Errorf("detail contains raw html")
+			}
+		})
 	}
-	if _, status := Measure("ozon:123", 200, final, `<html></html>`, ""); status != "Обычная цена не распознана" {
-		t.Errorf("no price status = %q", status)
-	}
-	if _, status := Measure("ozon:123", 0, final, ozonHTML, ""); !strings.Contains(status, "HTTP") {
-		t.Errorf("zero status = %q", status)
+}
+
+func TestMeasureLoadErrorDetailIsBounded(t *testing.T) {
+	detail := Measure("ozon:123", 0, "", "", strings.Repeat("x", 400)+"\nsecond line").Detail
+	if len([]rune(detail)) != 161 || !strings.HasSuffix(detail, "…") {
+		t.Fatalf("bounded detail = %q (len %d)", detail, len([]rune(detail)))
 	}
 }

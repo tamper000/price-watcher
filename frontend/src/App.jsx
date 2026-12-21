@@ -238,6 +238,7 @@ function App() {
   const [settingsError, setSettingsError] = useState('')
   const [settingsSaved, setSettingsSaved] = useState('')
   const [intervalMinutes, setIntervalMinutes] = useState('60')
+  const [requestDelaySeconds, setRequestDelaySeconds] = useState('5')
   const [collectOnStart, setCollectOnStart] = useState(false)
   const [cookiePath, setCookiePath] = useState('')
   const [cookieMessage, setCookieMessage] = useState('')
@@ -319,6 +320,7 @@ function App() {
       const value = await api.getSettings()
       setSettings(value)
       setIntervalMinutes(String(value.intervalMinutes))
+      setRequestDelaySeconds(String(value.requestDelaySeconds ?? 5))
       setCollectOnStart(Boolean(value.collectOnStart))
       setSettingsError('')
     } catch (error) {
@@ -487,8 +489,13 @@ function App() {
       setSettingsError('Интервал должен быть целым числом минут, не меньше 1.')
       return
     }
+    const delay = Number(requestDelaySeconds)
+    if (!Number.isInteger(delay) || delay < 1 || delay > 300) {
+      setSettingsError('Пауза между товарами должна быть целым числом от 1 до 300 секунд.')
+      return
+    }
     try {
-      await api.saveSettings({ intervalMinutes: minutes, collectOnStart })
+      await api.saveSettings({ intervalMinutes: minutes, collectOnStart, requestDelaySeconds: delay })
       setSettingsSaved('Настройки сохранены.')
       await loadStatus()
       await loadSettings()
@@ -727,6 +734,9 @@ function App() {
                     <div className={isErrorStatus(activeProduct.lastStatus) ? 'status-error small' : 'muted small'}>
                       {statusLabel(activeProduct.lastStatus)}
                     </div>
+                    {activeProduct.lastDetail && (
+                      <div className="diagnostic-detail">{activeProduct.lastDetail}</div>
+                    )}
                   </div>
                 </div>
                 <div className="action-bar">
@@ -788,9 +798,12 @@ function App() {
                           <span className={sample.price !== null ? 'journal-price' : 'journal-status'}>
                             {sample.price !== null ? formatPrice(sample.price) : '—'}
                           </span>
-                          <span className={isErrorStatus(sample.status) ? 'status-error' : 'muted'}>
-                            {statusLabel(sample.status)}
-                          </span>
+                          <div className="journal-result">
+                            <span className={isErrorStatus(sample.status) ? 'status-error' : 'muted'}>
+                              {statusLabel(sample.status)}
+                            </span>
+                            {sample.detail && <span className="diagnostic-detail">{sample.detail}</span>}
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -836,6 +849,7 @@ function App() {
                         ) : (
                           <span>{statusLabel(event.status)}</span>
                         )}
+                        {event.detail && <span className="diagnostic-detail">{event.detail}</span>}
                         {event.price !== null && <span className="journal-price">{formatPrice(event.price)}</span>}
                       </div>
                     </div>
@@ -868,6 +882,18 @@ function App() {
                       value={intervalMinutes}
                       onChange={(event) => setIntervalMinutes(event.target.value)}
                     />
+                  </label>
+                  <label className="field">
+                    <span>Пауза между товарами, секунд</span>
+                    <input
+                      type="number"
+                      min="1"
+                      max="300"
+                      step="1"
+                      value={requestDelaySeconds}
+                      onChange={(event) => setRequestDelaySeconds(event.target.value)}
+                    />
+                    <span className="muted small">Перед первым запросом паузы нет; сбор всегда идёт последовательно.</span>
                   </label>
                   <label className="checkbox-field">
                     <input

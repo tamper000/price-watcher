@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"price-watcher/internal/cookies"
+	"price-watcher/internal/marketplace"
 )
 
 type Page struct {
@@ -31,14 +32,14 @@ type MoliFetcher struct {
 func (f *MoliFetcher) Fetch(ctx context.Context, url string) (Page, string) {
 	paths, err := cookies.Resolve()
 	if err != nil {
-		return Page{}, "Не удалось подготовить постоянный профиль Moli и cookies"
+		return Page{}, marketplace.FetchErrorProfile
 	}
 	if err := paths.Prepare(); err != nil {
-		return Page{}, "Не удалось подготовить постоянный профиль Moli и cookies"
+		return Page{}, marketplace.FetchErrorProfile
 	}
 	lock, err := paths.Lock()
 	if err != nil {
-		return Page{}, "Не удалось подготовить постоянный профиль Moli и cookies"
+		return Page{}, marketplace.FetchErrorProfile
 	}
 	defer lock.Unlock()
 	if info, err := statFile(paths.CookieFile); err == nil && !info.IsDir() {
@@ -46,7 +47,7 @@ func (f *MoliFetcher) Fetch(ctx context.Context, url string) (Page, string) {
 	}
 	bin, err := exec.LookPath("moli")
 	if err != nil {
-		return Page{}, "Команда moli недоступна"
+		return Page{}, marketplace.FetchErrorUnavailable
 	}
 	timeout := f.Timeout
 	if timeout <= 0 {
@@ -70,16 +71,16 @@ func (f *MoliFetcher) Fetch(ctx context.Context, url string) (Page, string) {
 	output, err := cmd.Output()
 	if runCtx.Err() != nil {
 		if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
-			return Page{}, "Тайм-аут Moli"
+			return Page{}, marketplace.FetchErrorTimeout
 		}
-		return Page{}, "Сбор отменён"
+		return Page{}, marketplace.FetchErrorCancelled
 	}
 	if err != nil {
-		return Page{}, "Не удалось загрузить страницу через Moli"
+		return Page{}, marketplace.FetchErrorLoad
 	}
 	var page Page
 	if err := json.Unmarshal(output, &page); err != nil {
-		return Page{}, "Не удалось загрузить страницу через Moli"
+		return Page{}, marketplace.FetchErrorLoad
 	}
 	return page, ""
 }

@@ -2,10 +2,10 @@ package marketplace
 
 import (
 	"errors"
+	"fmt"
 	"html"
 	"net/url"
 	"regexp"
-	"strconv"
 	"strings"
 )
 
@@ -60,29 +60,142 @@ func OrdinaryPrice(key, pageHTML string) *int64 {
 	return wbPrice(pageHTML)
 }
 
-// Measure turns a fetched page into a price and status for one product.
-func Measure(key string, status int, finalURL, pageHTML, fetchErr string) (*int64, string) {
+const (
+	FetchErrorProfile     = "Не удалось подготовить постоянный профиль Moli и cookies"
+	FetchErrorUnavailable = "Команда moli недоступна"
+	FetchErrorTimeout     = "Тайм-аут Moli"
+	FetchErrorCancelled   = "Сбор отменён"
+	FetchErrorLoad        = "Не удалось загрузить страницу через Moli"
+)
+
+const (
+	KindOK            = "ok"
+	KindLoadError     = "load_error"
+	KindTimeout       = "timeout"
+	KindCancelled     = "cancelled"
+	KindHTTPError     = "http_error"
+	KindRedirect      = "redirect"
+	KindBotSuspected  = "bot_suspected"
+	KindPriceNotFound = "price_not_found"
+)
+
+// Diagnostic is a measured price or a safe user-facing failure description.
+type Diagnostic struct {
+	Price  *int64
+	Status string
+	Detail string
+	Kind   string
+}
+
+var botSignals = []struct {
+	marker string
+	label  string
+}{
+	{"captcha", "капча"},
+	{"cf-chl", "проверка браузера"},
+	{"cf_chl", "проверка браузера"},
+	{"challenge-platform", "проверка браузера"},
+	{"checking your browser", "проверка браузера"},
+	{"ddos-guard", "защита DDoS-Guard"},
+	{"qrator", "защита Qrator"},
+	{"подтвердите, что вы не робот", "текст проверки"},
+	{"доступ ограничен", "текст проверки"},
+}
+
+// BotSignals returns labels of explicit anti-bot markers found in the page.
+func BotSignals(pageHTML string) []string {
+	lower := strings.ToLower(pageHTML)
+	seen := map[string]bool{}
+	var labels []string
+	for _, signal := range botSignals {
+		if strings.Contains(lower, signal.marker) && !seen[signal.label] {
+			seen[signal.label] = true
+			labels = append(labels, signal.label)
+		}
+	}
+	return labels
+}
+
+func botDetail(signals []string) string {
+	return "Признаки: " + strings.Join(signals, ", ") + ". Это лишь предположение, причина сбоя не установлена."
+}
+
+func safeDetail(value string) string {
+	value = strings.Join(strings.Fields(value), " ")
+	runes := []rune(value)
+	if len(runes) > 160 {
+		return string(runes[:160]) + "…"
+	}
+	return value
+}
+
+func safeLocation(rawURL string) string {
+	parts, err := url.Parse(rawURL)
+	if err != nil || parts.Host == "" {
+		return ""
+	}
+	location := parts.Host + parts.Path
+	runes := []rune(location)
+	if len(runes) > 100 {
+		return string(runes[:100]) + "…"
+	}
+	return location
+}
+
+// Measure turns a fetched page into a price diagnostic for one product.
+func Measure(key string, status int, finalURL, pageHTML, fetchErr string) Diagnostic {
 	if fetchErr != "" {
-		return nil, fetchErr
+		switch fetchErr {
+		case FetchErrorCancelled:
+			return Diagnostic{Status: fetchErr, Kind: KindCancelled}
+		case FetchErrorTimeout:
+			return Diagnostic{Status: FetchErrorTimeout, Detail: "Moli не дождался загрузки страницы за отведённое время.", Kind: KindTimeout}
+		case FetchErrorUnavailable:
+			return Diagnostic{Status: "Moli недоступен", Detail: "Команда moli не найдена в PATH.", Kind: KindLoadError}
+		case FetchErrorProfile:
+			return Diagnostic{Status: "Ошибка профиля Moli", Detail: FetchErrorProfile + ".", Kind: KindLoadError}
+		default:
+			return Diagnostic{Status: "Ошибка загрузки страницы", Detail: safeDetail(fetchErr), Kind: KindLoadError}
+		}
 	}
 	if status != 200 {
-		label := "?"
-		if status != 0 {
-			label = strconv.Itoa(status)
+		label := "Нет HTTP-ответа"
+		if status > 0 {
+			label = fmt.Sprintf("HTTP %d", status)
 		}
-		return nil, "HTTP " + label
+		if signals := BotSignals(pageHTML); len(signals) > 0 {
+			return Diagnostic{Status: label + " — возможна проверка сайта", Detail: botDetail(signals), Kind: KindHTTPError}
+		}
+		return Diagnostic{Status: label, Kind: KindHTTPError}
 	}
 	actual, _, err := ParseProduct(finalURL)
 	if err != nil {
 		actual = ""
 	}
 	if actual != key {
-		return nil, "Открылась другая страница"
+		detail := "Конечный адрес не совпал с карточкой товара."
+		if actual != "" {
+			detail = "Открылась карточка другого товара: " + actual + "."
+		} else if location := safeLocation(finalURL); location != "" {
+			detail = "Открылась другая страница: " + location + "."
+		}
+		return Diagnostic{Status: "Открылась другая страница", Detail: detail, Kind: KindRedirect}
 	}
 	if price := OrdinaryPrice(key, pageHTML); price != nil {
-		return price, "auto"
+		return Diagnostic{Price: price, Status: "auto", Kind: KindOK}
 	}
-	return nil, "Обычная цена не распознана"
+	if signals := BotSignals(pageHTML); len(signals) > 0 {
+		return Diagnostic{
+			Status: "Возможна проверка сайта",
+			Detail: "Страница загружена (HTTP 200), цена не распознана. " + botDetail(signals),
+			Kind:   KindBotSuspected,
+		}
+	}
+	return Diagnostic{
+		Status: "Обычная цена не распознана",
+		Detail: "Страница загружена (HTTP 200), но цена в известной разметке не найдена.",
+		Kind:   KindPriceNotFound,
+	}
 }
 
 // ProductName extracts the product title from marketplace HTML.

@@ -9,20 +9,27 @@ import (
 	"price-watcher/internal/cookies"
 )
 
+const (
+	DefaultRequestDelaySeconds = 5
+	MaxRequestDelaySeconds     = 300
+)
+
 type Settings struct {
-	IntervalMinutes int    `json:"intervalMinutes"`
-	CollectOnStart  bool   `json:"collectOnStart"`
-	DBPath          string `json:"dbPath"`
-	DataDir         string `json:"dataDir"`
+	IntervalMinutes     int    `json:"intervalMinutes"`
+	CollectOnStart      bool   `json:"collectOnStart"`
+	RequestDelaySeconds int    `json:"requestDelaySeconds"`
+	DBPath              string `json:"dbPath"`
+	DataDir             string `json:"dataDir"`
 }
 
 type storedSettings struct {
-	IntervalMinutes int  `json:"intervalMinutes"`
-	CollectOnStart  bool `json:"collectOnStart"`
+	IntervalMinutes     int  `json:"intervalMinutes"`
+	CollectOnStart      bool `json:"collectOnStart"`
+	RequestDelaySeconds int  `json:"requestDelaySeconds"`
 }
 
 func defaultStored() storedSettings {
-	return storedSettings{IntervalMinutes: 60}
+	return storedSettings{IntervalMinutes: 60, RequestDelaySeconds: DefaultRequestDelaySeconds}
 }
 
 func settingsPath() (string, error) {
@@ -47,6 +54,9 @@ func loadStoredSettings() storedSettings {
 	if json.Unmarshal(data, &loaded) == nil && loaded.IntervalMinutes >= 1 {
 		settings.IntervalMinutes = loaded.IntervalMinutes
 		settings.CollectOnStart = loaded.CollectOnStart
+		if loaded.RequestDelaySeconds >= 1 && loaded.RequestDelaySeconds <= MaxRequestDelaySeconds {
+			settings.RequestDelaySeconds = loaded.RequestDelaySeconds
+		}
 	}
 	return settings
 }
@@ -89,6 +99,9 @@ func validateSettings(settings storedSettings) error {
 	}
 	if settings.IntervalMinutes > 7*24*60 {
 		return errors.New("Интервал сбора слишком большой.")
+	}
+	if settings.RequestDelaySeconds < 1 || settings.RequestDelaySeconds > MaxRequestDelaySeconds {
+		return errors.New("Пауза между товарами должна быть от 1 до 300 секунд.")
 	}
 	return nil
 }

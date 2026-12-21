@@ -74,7 +74,7 @@ func TestMoliFetcherHandlesTimeoutAndMissingBinary(t *testing.T) {
 	if _, errMsg := fetcher.Fetch(context.Background(), "https://www.ozon.ru/product/x-1/"); errMsg != "Команда moli недоступна" {
 		t.Errorf("missing binary message = %q", errMsg)
 	}
-	script := "#!/bin/sh\nsleep 5\n"
+	script := "#!/bin/sh\nsleep 1\n"
 	if err := os.WriteFile(filepath.Join(binDir, "moli"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}

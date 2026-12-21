@@ -122,7 +122,11 @@ func migrationNeeded(db *sql.DB) (bool, error) {
 			return true, nil
 		}
 	}
-	return false, nil
+	sampleColumns, err := tableColumns(db, "samples")
+	if err != nil {
+		return false, err
+	}
+	return !sampleColumns["detail"], nil
 }
 
 func migrate(db *sql.DB) error {
@@ -159,6 +163,15 @@ func migrate(db *sql.DB) error {
 		WHEN id LIKE 'wb:%' THEN 'wb'
 		ELSE '' END`); err != nil {
 		return err
+	}
+	sampleColumns, err := tableColumnsTx(tx, "samples")
+	if err != nil {
+		return err
+	}
+	if !sampleColumns["detail"] {
+		if _, err := tx.Exec(migrations.SampleDetail); err != nil {
+			return fmt.Errorf("Ошибка миграции базы: %w", err)
+		}
 	}
 	if _, err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", migrations.CurrentVersion)); err != nil {
 		return err
@@ -258,7 +271,7 @@ func (s *Store) AddProduct(id, url, market string, now float64) error {
 	return tx.Commit()
 }
 
-func (s *Store) SaveSample(id, name, imageURL string, price *int64, status string, ts float64) error {
+func (s *Store) SaveSample(id, name, imageURL string, price *int64, status, detail string, ts float64) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -274,7 +287,7 @@ func (s *Store) SaveSample(id, name, imageURL string, price *int64, status strin
 			return err
 		}
 	}
-	if _, err := tx.Exec("INSERT INTO samples (product, time, price, status) VALUES (?, ?, ?, ?)", id, ts, price, status); err != nil {
+	if _, err := tx.Exec("INSERT INTO samples (product, time, price, status, detail) VALUES (?, ?, ?, ?, ?)", id, ts, price, status, detail); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -285,7 +298,7 @@ func (s *Store) RecordManual(id string, cents int64, ts float64) error {
 		return err
 	}
 	price := cents
-	return s.SaveSample(id, "", "", &price, "manual", ts)
+	return s.SaveSample(id, "", "", &price, "manual", "", ts)
 }
 
 func (s *Store) RemoveProduct(id string) error {
@@ -365,7 +378,7 @@ func scanProducts(rows *sql.Rows) ([]Product, error) {
 
 func (s *Store) fillStats(product *Product) error {
 	var sampleRows *sql.Rows
-	sampleRows, err := s.db.Query(`SELECT time, price, status FROM samples
+	sampleRows, err := s.db.Query(`SELECT time, price, status, detail FROM samples
 		WHERE product = ? ORDER BY time ASC, rowid ASC`, product.ID)
 	if err != nil {
 		return err
@@ -374,14 +387,15 @@ func (s *Store) fillStats(product *Product) error {
 	for sampleRows.Next() {
 		var ts float64
 		var price sql.NullInt64
-		var status string
-		if err := sampleRows.Scan(&ts, &price, &status); err != nil {
+		var status, detail string
+		if err := sampleRows.Scan(&ts, &price, &status, &detail); err != nil {
 			sampleRows.Close()
 			return err
 		}
 		checked := ts
 		product.LastChecked = &checked
 		product.LastStatus = status
+		product.LastDetail = detail
 		if price.Valid {
 			successes = append(successes, Price{Cents: price.Int64, Time: ts})
 		}
@@ -422,7 +436,7 @@ func (s *Store) GetSamples(id, rangeKey string, now float64) ([]Sample, error) {
 	case "1y":
 		cutoff = now - 365*86400
 	}
-	rows, err := s.db.Query(`SELECT time, price, status FROM samples
+	rows, err := s.db.Query(`SELECT time, price, status, detail FROM samples
 		WHERE product = ? AND time >= ? ORDER BY time ASC, rowid ASC`, id, cutoff)
 	if err != nil {
 		return nil, err
@@ -432,7 +446,7 @@ func (s *Store) GetSamples(id, rangeKey string, now float64) ([]Sample, error) {
 	for rows.Next() {
 		var sample Sample
 		var price sql.NullInt64
-		if err := rows.Scan(&sample.Time, &price, &sample.Status); err != nil {
+		if err := rows.Scan(&sample.Time, &price, &sample.Status, &sample.Detail); err != nil {
 			return nil, err
 		}
 		if price.Valid {
@@ -449,7 +463,7 @@ func (s *Store) RecentSamples(limit int) ([]Activity, error) {
 		limit = 100
 	}
 	rows, err := s.db.Query(`SELECT s.product, COALESCE(p.name, ''), COALESCE(p.marketplace, ''),
-		s.time, s.price, s.status
+		s.time, s.price, s.status, s.detail
 		FROM samples s LEFT JOIN products p ON p.id = s.product
 		ORDER BY s.time DESC, s.rowid DESC LIMIT ?`, limit)
 	if err != nil {
@@ -460,7 +474,7 @@ func (s *Store) RecentSamples(limit int) ([]Activity, error) {
 	for rows.Next() {
 		var event Activity
 		var price sql.NullInt64
-		if err := rows.Scan(&event.ProductID, &event.Name, &event.Marketplace, &event.Time, &price, &event.Status); err != nil {
+		if err := rows.Scan(&event.ProductID, &event.Name, &event.Marketplace, &event.Time, &price, &event.Status, &event.Detail); err != nil {
 			return nil, err
 		}
 		if event.Marketplace == "" {

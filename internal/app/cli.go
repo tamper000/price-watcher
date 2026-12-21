@@ -47,6 +47,7 @@ func runCLI(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	col := collector.New(store, &collector.MoliFetcher{Timeout: 40 * time.Second})
+	col.SetRequestDelay(time.Duration(loadStoredSettings().RequestDelaySeconds) * time.Second)
 	if cache, err := imagecache.New(); err == nil {
 		col.OnImage = cache.Ensure
 	}
@@ -54,6 +55,8 @@ func runCLI(args []string) error {
 		if event.Type == "result" {
 			if event.Price != nil {
 				fmt.Printf("%s: %s\n", event.ProductID, formatMoney(*event.Price))
+			} else if event.Error != "" {
+				fmt.Printf("%s: %s — %s\n", event.ProductID, event.Status, event.Error)
 			} else {
 				fmt.Printf("%s: %s\n", event.ProductID, event.Status)
 			}
@@ -138,6 +141,9 @@ func printReport(store *storage.Store, id string) error {
 	if product.LastChecked != nil {
 		at := time.Unix(int64(*product.LastChecked), 0)
 		fmt.Printf("Последняя попытка: %s — %s\n", at.Format("02.01.2006 15:04"), product.LastStatus)
+		if product.LastDetail != "" {
+			fmt.Printf("Детали: %s\n", product.LastDetail)
+		}
 	}
 	if product.Current == nil {
 		fmt.Println("Успешных замеров пока нет.")
