@@ -6,6 +6,19 @@ import (
 	"testing"
 )
 
+func TestParseLaunchArgs(t *testing.T) {
+	startInTray, args := parseLaunchArgs([]string{"--start-in-tray"})
+	if !startInTray || len(args) != 0 {
+		t.Fatalf("--start-in-tray parsed as startInTray=%v args=%v", startInTray, args)
+	}
+	for _, input := range [][]string{{}, {"collect"}, {"--start-in-tray", "collect"}} {
+		startInTray, args := parseLaunchArgs(input)
+		if startInTray || len(args) != len(input) {
+			t.Fatalf("%v parsed as startInTray=%v args=%v", input, startInTray, args)
+		}
+	}
+}
+
 func TestSettingsRequestDelayDefaultsAndPersistence(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", dir)

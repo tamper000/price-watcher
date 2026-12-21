@@ -17,14 +17,22 @@ import (
 )
 
 func Main() {
-	if len(os.Args) > 1 {
-		if err := runCLI(os.Args[1:]); err != nil {
+	startInTray, args := parseLaunchArgs(os.Args[1:])
+	if len(args) > 0 {
+		if err := runCLI(args); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
 		return
 	}
-	Run()
+	Run(startInTray)
+}
+
+func parseLaunchArgs(args []string) (bool, []string) {
+	if len(args) == 1 && args[0] == "--start-in-tray" {
+		return true, nil
+	}
+	return false, args
 }
 
 func runCLI(args []string) error {

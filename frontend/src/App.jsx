@@ -213,10 +213,24 @@ function initialTheme() {
   return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
 }
 
+const DEFAULT_ROUTE = { tab: 'products', selectedId: null }
+
+function normalizeRoute(state) {
+  if (!state || state.priceWatcherRoute !== true) return DEFAULT_ROUTE
+  const tab = NAV.some((item) => item.id === state.tab) ? state.tab : DEFAULT_ROUTE.tab
+  const selectedId =
+    tab === 'products' && typeof state.selectedId === 'string' && state.selectedId ? state.selectedId : null
+  return { tab, selectedId }
+}
+
+function routeState(route) {
+  return { priceWatcherRoute: true, tab: route.tab, selectedId: route.selectedId }
+}
+
 function App() {
   const [theme, setTheme] = useState(initialTheme)
-  const [tab, setTab] = useState('products')
-  const [selectedId, setSelectedId] = useState(null)
+  const [route, setRoute] = useState(() => normalizeRoute(window.history.state))
+  const { tab, selectedId } = route
   const [products, setProducts] = useState([])
   const [productsLoading, setProductsLoading] = useState(true)
   const [productsError, setProductsError] = useState('')
@@ -255,8 +269,50 @@ function App() {
 
   const selectedRef = useRef(null)
   const tabRef = useRef(tab)
+  const routeRef = useRef(route)
   selectedRef.current = selectedId
   tabRef.current = tab
+  routeRef.current = route
+
+  const navigate = useCallback((next, replace = false) => {
+    const normalized = normalizeRoute(routeState(next))
+    const current = routeRef.current
+    if (normalized.tab === current.tab && normalized.selectedId === current.selectedId) return
+    routeRef.current = normalized
+    setRoute(normalized)
+    window.history[replace ? 'replaceState' : 'pushState'](routeState(normalized), '')
+  }, [])
+
+  useEffect(() => {
+    if (window.history.state?.priceWatcherRoute !== true) {
+      window.history.replaceState(routeState(routeRef.current), '')
+    }
+    const onPopState = (event) => {
+      const next = normalizeRoute(event.state)
+      routeRef.current = next
+      setRoute(next)
+    }
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [])
+
+  useEffect(() => {
+    const onMouseDown = (event) => {
+      if (event.button === 3 || event.button === 4) event.preventDefault()
+    }
+    const onMouseUp = (event) => {
+      if (event.button !== 3 && event.button !== 4) return
+      event.preventDefault()
+      if (event.button === 3) window.history.back()
+      else window.history.forward()
+    }
+    window.addEventListener('mousedown', onMouseDown)
+    window.addEventListener('mouseup', onMouseUp)
+    return () => {
+      window.removeEventListener('mousedown', onMouseDown)
+      window.removeEventListener('mouseup', onMouseUp)
+    }
+  }, [])
 
   const loadProducts = useCallback(async (silent = false) => {
     if (!silent) setProductsLoading(true)
@@ -385,15 +441,13 @@ function App() {
 
   const openProduct = useCallback(
     (id) => {
-      setTab('products')
-      setSelectedId(id)
+      navigate({ tab: 'products', selectedId: id })
     },
-    [],
+    [navigate],
   )
 
   const goToNav = (id) => {
-    setTab(id)
-    if (id === 'products') setSelectedId(null)
+    navigate({ tab: id, selectedId: null })
   }
 
   const handleAdd = async (event) => {
@@ -472,8 +526,7 @@ function App() {
       await api.removeProduct(id)
       await loadProducts(true)
       if (selectedId === id) {
-        setSelectedId(null)
-        setTab('products')
+        navigate({ tab: 'products', selectedId: null }, true)
       }
     } catch (error) {
       setProductsError(errorText(error))
@@ -679,7 +732,7 @@ function App() {
 
         {tab === 'products' && selectedId && (
           <section>
-            <button type="button" className="back-link" onClick={() => setSelectedId(null)}>
+            <button type="button" className="back-link" onClick={() => navigate({ tab: 'products', selectedId: null })}>
               ← Все товары
             </button>
             <ErrorBlock message={detailError} onRetry={() => loadDetail(selectedId)} />

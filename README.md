@@ -77,7 +77,7 @@ wails build -tags webkit2_41
 
 ```sh
 cd frontend && npm install && npm run build && cd ..
-go build -tags webkit2_41 -o build/bin/price-watcher ./cmd/price-watcher
+go build -tags "production webkit2_41" -o build/bin/price-watcher ./cmd/price-watcher
 ```
 
 ## Запуск
@@ -87,6 +87,12 @@ cd ~/price-watcher
 ./build/bin/price-watcher
 ```
 
+Чтобы приложение запустилось сразу свёрнутым в трей, без открытия окна, добавь флаг `--start-in-tray`:
+
+```sh
+./build/bin/price-watcher --start-in-tray
+```
+
 Закрытие окна крестиком скрывает окно в трей. В меню трея: `Открыть Price Watcher`, `Проверить все товары`, строка последнего статуса, `Выйти`. `Выйти` останавливает планировщик, дожидается активного сбора с ограниченным тайм-аутом и закрывает базу.
 
 ## Автозапуск в mangowm
@@ -94,7 +100,7 @@ cd ~/price-watcher
 Mangowm читает автозапуск из `~/.config/mango/autostart.conf` (этот файл подключается строкой `source=~/.config/mango/autostart.conf` в `~/.config/mango/config.conf`). Добавь туда строку:
 
 ```conf
-exec_once=~/price-watcher/build/bin/price-watcher
+exec_once=~/price-watcher/build/bin/price-watcher --start-in-tray
 ```
 
 `exec_once` выполняется один раз при запуске mangowm. Изменение подхватится после следующего входа в сессию (или перезапуска mango); чтобы запустить приложение сейчас, выполни `~/price-watcher/build/bin/price-watcher` в терминале. Если проект лежит в другом каталоге, поправь путь.

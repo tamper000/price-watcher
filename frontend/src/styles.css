@@ -330,7 +330,7 @@ a {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 10px;
-  box-shadow: var(--shadow);
+  /* WebKitGTK drops scroll FPS to ~20 with box-shadow on scrolling cards. */
 }
 
 .product-open {
@@ -646,7 +646,6 @@ a {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 10px;
-  box-shadow: var(--shadow);
 }
 
 .panel h2 {

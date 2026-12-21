@@ -298,7 +298,7 @@ func (a *App) quit() {
 	}
 }
 
-func Run() {
+func Run(startInTray bool) {
 	store, err := storage.Open(storage.DefaultDBPath())
 	if err != nil {
 		log.Fatal(err)
@@ -311,6 +311,7 @@ func Run() {
 		MinWidth:          720,
 		MinHeight:         560,
 		HideWindowOnClose: true,
+		StartHidden:       startInTray,
 		BackgroundColour:  &options.RGBA{R: 248, G: 249, B: 250, A: 255},
 		AssetServer:       &assetserver.Options{Assets: assets.FS},
 		OnStartup:         application.startup,
