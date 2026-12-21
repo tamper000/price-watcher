@@ -11,6 +11,3 @@ prices.sqlite3-*
 .uteke/
 .agents/
 skills-lock.json
-screen.png
-__pycache__/
-*.pyc
